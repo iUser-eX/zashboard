@@ -1,0 +1,120 @@
+name: Build Zashboard
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '27 3,15 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: zashboard-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    if: github.repository == 'iUser-eX/zashboard' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+      - id: source
+        name: Merge upstream releases and skip published commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh release view -R Zephyruso/zashboard --json tagName --jq .tagName)
+          [[ $tag =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          git fetch --no-tags https://github.com/Zephyruso/zashboard.git "refs/tags/$tag"
+          if ! git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git merge --no-commit --no-ff FETCH_HEAD
+            git diff --cached --exit-code -- .github/workflows
+            git commit -m "Merge Zashboard $tag"
+            git push origin HEAD:main
+          fi
+          sha=$(git rev-parse HEAD)
+          published=$(gh release list --limit 1 --exclude-drafts --json tagName --jq '.[0].tagName // empty')
+          if [[ $published != "v"*"-$(git rev-parse --short HEAD)" ]]; then
+            echo "commit=$sha" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: sync
+    if: needs.sync.outputs.commit != ''
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.bundle.outputs.tag }}
+    env:
+      HUSKY: '0'
+      FONT: none
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.sync.outputs.commit }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm type-check
+      - run: pnpm build
+      - id: bundle
+        name: Verify update sources and package the panel
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          [[ $version =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          short=$(git rev-parse --short HEAD)
+          tag="v$version-$short"
+          test -s dist/index.html
+          grep -Fq 'api.github.com/repos/iUser-eX/mihomo/releases/tags/Prerelease-Alpha' dist/assets/index-*.js
+          grep -Fq 'api.github.com/repos/iUser-eX/zashboard/releases/latest' dist/assets/index-*.js
+          grep -Fq "$short" dist/assets/index-*.js
+          echo "$tag" > dist/zashboard.version
+          cp LICENSE dist/LICENSE
+          zip -qr dist-no-fonts.zip dist
+          unzip -tq dist-no-fonts.zip
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: panel
+          path: dist-no-fonts.zip
+          retention-days: 1
+
+  publish:
+    needs: [sync, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: panel
+      - name: Publish the verified dashboard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ needs.sync.outputs.commit }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ $TAG =~ ^v[0-9]+[.][0-9]+[.][0-9]+-[a-f0-9]{7,40}$ ]]
+          test "$TAG" = "$(unzip -p dist-no-fonts.zip dist/zashboard.version)"
+          test "$COMMIT" = "$(gh api repos/$GH_REPO/commits/main --jq .sha)"
+          gh release create "$TAG" dist-no-fonts.zip --target "$COMMIT" --title "$TAG" --latest \
+            --notes "Zashboard without bundled fonts for [iUser-eX/mihomo](https://github.com/iUser-eX/mihomo/releases/tag/Prerelease-Alpha)."

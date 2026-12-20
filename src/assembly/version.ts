@@ -137,21 +137,32 @@ export const probeActiveBackend = () => {
 
 const fetchIsCoreUpdateAvailable = async () => {
   const versionNumber = mihomo.value?.[1] ?? version.value
-  const { assets } = await fetchWithLocalCache<{ assets: { name: string }[] }>(
+  const { name, assets } = await fetchWithLocalCache<{ name: string; assets: { name: string }[] }>(
     MIHOMO_CHANNEL[mihomo.value?.[0] ?? MIHOMO.Meta].check_update_url,
     versionNumber,
   )
+
+  if (mihomo.value?.[0] === MIHOMO.Alpha) {
+    // The rolling release title changes only after all new packages have been verified.
+    return (
+      /^alpha-[0-9a-f]{7,40}$/.test(name) &&
+      name !== `alpha-${versionNumber}` &&
+      assets.some((asset) => asset.name.endsWith(`-${name}.zip`))
+    )
+  }
 
   return !assets.some(({ name }) => name.includes(versionNumber))
 }
 
 export const checkUIUpdate = async () => {
   const { tag_name } = await fetchWithLocalCache<{ tag_name: string }>(
-    'https://api.github.com/repos/Zephyruso/zashboard/releases/latest',
-    zashboardVersion.value,
+    'https://api.github.com/repos/iUser-eX/zashboard/releases/latest',
+    __COMMIT_ID__,
   )
 
-  isUIUpdateAvailable.value = Boolean(tag_name && tag_name !== `v${zashboardVersion.value}`)
+  isUIUpdateAvailable.value = Boolean(
+    tag_name && tag_name !== `v${zashboardVersion.value}-${__COMMIT_ID__}`,
+  )
 
   if (isUIUpdateAvailable.value && autoUpgradeDashboard.value) {
     upgradeUI().catch(() => {})

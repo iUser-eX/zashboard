@@ -424,9 +424,8 @@ export const MIHOMO_CHANNEL: Record<MIHOMO, { url: string; check_update_url: str
     check_update_url: 'https://api.github.com/repos/MetaCubeX/mihomo/releases/latest',
   },
   [MIHOMO.Alpha]: {
-    url: 'https://github.com/metacubex/mihomo',
-    check_update_url:
-      'https://api.github.com/repos/MetaCubeX/mihomo/releases/tags/Prerelease-Alpha',
+    url: 'https://github.com/iUser-eX/mihomo',
+    check_update_url: 'https://api.github.com/repos/iUser-eX/mihomo/releases/tags/Prerelease-Alpha',
   },
   [MIHOMO.Smart]: {
     url: 'https://github.com/vernesong/mihomo',
