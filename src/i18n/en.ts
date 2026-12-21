@@ -144,8 +144,6 @@ const en = {
   upgradeCore: 'Upgrade core',
   upgradeCoreConfirm:
     'Upgrade the core now? The core will restart and the proxy service will be briefly interrupted.',
-  upgradeToRelease: 'Upgrade to stable release',
-  upgradeToAlpha: 'Upgrade to alpha release',
   updateGeoDatabase: 'Update GEO database',
   truncateProxyName: 'Truncate proxy name',
   disableProxiesPageTextSelect: 'Disable text selection on proxies page',

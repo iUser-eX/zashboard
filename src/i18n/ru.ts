@@ -146,8 +146,6 @@ const ru: LANG_MESSAGE = {
   upgradeCore: 'Обновить ядро до новой версии',
   upgradeCoreConfirm:
     'Обновить ядро сейчас? Ядро будет перезапущено, работа прокси ненадолго прервётся.',
-  upgradeToRelease: 'Обновить ядро до Release',
-  upgradeToAlpha: 'Обновить ядро до Alpha',
   updateGeoDatabase: 'Обновить GEO',
   truncateProxyName: 'Усечение имени прокси',
   disableProxiesPageTextSelect: 'Запретить выделение текста на странице прокси',

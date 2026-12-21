@@ -8,7 +8,7 @@ import {
 } from '@/assembly/config'
 import { fetchProxies, flushSmartGroupWeights, hasSmartGroup } from '@/assembly/proxies'
 import { fetchRules } from '@/assembly/rules'
-import { restartCore } from '@/assembly/version'
+import { restartCore, upgradeCore } from '@/assembly/version'
 import { BACKEND_ITEM_KEYS } from '@/config/settings-items'
 import { showConfirmDialog } from '@/helper/confirm-dialog'
 import { notifyActionPending, showNotification } from '@/helper/notification'
@@ -38,7 +38,6 @@ export type BackendAction = {
   run: () => void
 }
 
-export const showUpgradeCoreModal = ref(false)
 export const showUpdateConfigModal = ref(false)
 export const showDaeConfigModal = ref(false)
 
@@ -49,6 +48,7 @@ const reloadAll = () => {
 }
 
 const isCoreRestarting = ref(false)
+const isCoreUpgrading = ref(false)
 const isConfigReloading = ref(false)
 const isGeoUpdating = ref(false)
 const isDNSCacheFlushing = ref(false)
@@ -65,11 +65,12 @@ const runOnce = async (
 ) => {
   if (running.value) return
   if (confirm) {
+    const backendId = activeBackend.value?.uuid
     const { confirmed } = await showConfirmDialog({
       title: i18n.global.t(confirm.title),
       message: i18n.global.t(confirm.message),
     })
-    if (!confirmed) return
+    if (!confirmed || running.value || backendId !== activeBackend.value?.uuid) return
   }
   running.value = true
   const notifyKey = notifyActionPending(label)
@@ -98,9 +99,17 @@ export const backendActions = computed<BackendAction[]>(() => {
       key: k.upgradeCore,
       label: 'upgradeCore',
       icon: ArrowUpCircleIcon,
-      running: false,
+      running: isCoreUpgrading.value,
       opensModal: true,
-      run: () => (showUpgradeCoreModal.value = true),
+      run: () =>
+        runOnce(
+          'upgradeCore',
+          isCoreUpgrading,
+          upgradeCore,
+          'upgradeSuccess',
+          () => setTimeout(reloadAll, 500),
+          { title: 'upgradeCore', message: 'upgradeCoreConfirm' },
+        ),
     })
   }
 

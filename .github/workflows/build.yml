@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '27 3,15 * * *'
+    - cron: '37 */12 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -24,7 +24,7 @@ jobs:
       commit: ${{ steps.source.outputs.commit }}
       upstream: ${{ steps.source.outputs.upstream }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: main
           fetch-depth: 0
@@ -62,16 +62,16 @@ jobs:
       HUSKY: '0'
       FONT: none
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ needs.sync.outputs.commit }}
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 24
+          node-version: '24.24.0'
           package-manager-cache: false
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
       - run: pnpm type-check
       - run: pnpm build
@@ -92,7 +92,7 @@ jobs:
           zip -qr dist-no-fonts.zip dist
           unzip -tq dist-no-fonts.zip
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: panel
           path: dist-no-fonts.zip
@@ -104,7 +104,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
         with:
           name: panel
       - name: Publish the verified dashboard
@@ -125,4 +125,41 @@ jobs:
           notes="No Fonts
 
           [Upstream](https://github.com/Zephyruso/zashboard/releases/tag/$UPSTREAM) · [Source]($repo/commit/$COMMIT) · [Workflow]($repo/blob/$GITHUB_SHA/.github/workflows/build.yml) · [Build]($repo/actions/runs/$GITHUB_RUN_ID)"
-          gh release create "$TAG" dist-no-fonts.zip --target "$COMMIT" --title "$TAG" --latest --notes "$notes"
+          api="repos/$GH_REPO/releases"
+          # Resume only our own draft if an upload was interrupted.
+          draft=$(gh api "$api?per_page=100" | jq -r --arg tag "$TAG" --arg sha "$COMMIT" '
+            .[] | select(.draft and .tag_name == $tag and .target_commitish == $sha
+              and .author.login == "github-actions[bot]") | .id')
+          if [[ -z $draft ]]; then
+            draft=$(gh api "$api" -f tag_name="$TAG" -f name="$TAG" -f target_commitish="$COMMIT" \
+              -F draft=true -f body="$notes" --jq .id)
+          fi
+          [[ $draft =~ ^[0-9]+$ ]]
+          gh release upload "$TAG" dist-no-fonts.zip --clobber
+          digest="sha256:$(sha256sum dist-no-fonts.zip | cut -d' ' -f1)"
+          gh api "$api/$draft" | jq -e --arg digest "$digest" '
+            .draft and (.assets | length) == 1 and .assets[0].name == "dist-no-fonts.zip"
+              and .assets[0].state == "uploaded" and .assets[0].digest == $digest'
+          gh api --method PATCH "$api/$draft" -F draft=false -f make_latest=true -f body="$notes" --silent
+          test "$(gh api "$api/latest" --jq .tag_name)" = "$TAG"
+
+      - name: Keep the latest three verified dashboard releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" | jq -s --arg latest "$TAG" -r '
+            add | map(select(.draft == false and .prerelease == false
+              and .author.login == "github-actions[bot]"
+              and (.tag_name | test("^v[0-9]+[.][0-9]+[.][0-9]+-[a-f0-9]{7,40}$"))
+              and ((.tag_name | split("-") | last) as $sha | .target_commitish | startswith($sha))
+              and (.assets | length) == 1 and .assets[0].name == "dist-no-fonts.zip"))
+            | sort_by(.published_at, .id)
+            | if .[-1].tag_name == $latest then .[:-3][] | [.tag_name, .target_commitish] | @tsv
+              else error("Unexpected latest release") end' > expired.tsv
+          while IFS=$'\t' read -r tag commit; do
+            test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$commit"
+            gh release delete "$tag" --cleanup-tag --yes
+          done < expired.tsv

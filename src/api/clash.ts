@@ -18,7 +18,7 @@ import ReconnectingWebSocket from 'reconnectingwebsocket'
 import { shallowRef } from 'vue'
 import './http'
 
-export const fetchClashVersion = () => axios.get<{ version: string }>('/version')
+export const fetchClashVersion = () => axios.get<{ version: string; build_id?: string }>('/version')
 
 export const fetchProxiesAPI = () => {
   return axios.get<{ proxies: Record<string, Proxy> }>('/proxies')
@@ -239,11 +239,7 @@ export const updateGeoDataAPI = () => {
   return axios.post('/configs/geo')
 }
 
-export const upgradeCoreAPI = (type: 'release' | 'alpha' | 'auto') => {
-  const url = type === 'auto' ? '/upgrade' : `/upgrade?channel=${type}`
-
-  return axios.post(url)
-}
+export const upgradeCoreAPI = () => axios.post('/upgrade')
 
 export const restartCoreAPI = () => {
   return axios.post('/restart')

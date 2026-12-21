@@ -157,8 +157,8 @@ export const clashDriver: Driver = {
 
   system: {
     probe: (backend, timeout, signal) => probeClashChannel(backend, timeout, signal),
-    fetchVersion: async () => (await fetchClashVersion()).data?.version || '',
-    upgradeCore: (channel) => done(upgradeCoreAPI(channel)),
+    fetchVersion: async () => (await fetchClashVersion()).data ?? { version: '' },
+    upgradeCore: () => done(upgradeCoreAPI()),
     restartCore: () => done(restartCoreAPI()),
     upgradeUI: () => done(upgradeUIAPI()),
     getStorage: async () => (await getStorageAPI()).data,

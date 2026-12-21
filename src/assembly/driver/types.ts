@@ -99,8 +99,8 @@ export interface SystemDriver {
     signal?: AbortSignal,
     authenticate?: boolean,
   ): Promise<ProbeResult>
-  fetchVersion(): Promise<string>
-  upgradeCore(channel: 'release' | 'alpha' | 'auto'): Promise<void>
+  fetchVersion(): Promise<{ version: string; build_id?: string }>
+  upgradeCore(): Promise<void>
   restartCore(): Promise<void>
   upgradeUI(): Promise<void>
   getStorage(): Promise<Record<string, unknown>>

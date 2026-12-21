@@ -65,17 +65,16 @@ export const mihomo = computed<[MIHOMO, string] | undefined>(() => {
 
 export const restartCore = () => driver().system.restartCore()
 
-export const upgradeCore = (channel: 'release' | 'alpha' | 'auto') =>
-  driver().system.upgradeCore(channel)
+export const upgradeCore = () => driver().system.upgradeCore()
 
 export const upgradeUI = () => driver().system.upgradeUI()
 
 const probeBackendVersion = async (backend: Backend) => {
   const startAt = Date.now()
-  let versionString: string
+  let info
 
   try {
-    versionString = await driver().system.fetchVersion()
+    info = await driver().system.fetchVersion()
   } catch (e) {
     if (activeBackend.value?.uuid === backend.uuid) {
       backendProbe.value = {
@@ -90,7 +89,7 @@ const probeBackendVersion = async (backend: Backend) => {
 
   if (activeBackend.value?.uuid !== backend.uuid) return
 
-  version.value = versionString
+  version.value = info.version
   core.value = detectCore(version.value)
 
   if (backend.type === 'dae') {
@@ -106,10 +105,17 @@ const probeBackendVersion = async (backend: Backend) => {
 
   if (!can('coreUpdateCheck') || !checkUpgradeCore.value || backend.disableUpgradeCore) return
 
-  isCoreUpdateAvailable.value = await fetchIsCoreUpdateAvailable()
+  const available = await fetchIsCoreUpdateAvailable(info.build_id)
+  if (
+    activeBackend.value?.uuid !== backend.uuid ||
+    !checkUpgradeCore.value ||
+    backend.disableUpgradeCore
+  )
+    return
+  isCoreUpdateAvailable.value = available
 
   if (isCoreUpdateAvailable.value && autoUpgradeCore.value) {
-    upgradeCore('auto').catch(() => {})
+    upgradeCore().catch(() => {})
   }
 }
 
@@ -135,20 +141,37 @@ export const probeActiveBackend = () => {
   return probe
 }
 
-const fetchIsCoreUpdateAvailable = async () => {
+const fetchIsCoreUpdateAvailable = async (buildId?: string) => {
   const versionNumber = mihomo.value?.[1] ?? version.value
-  const { name, assets } = await fetchWithLocalCache<{ name: string; assets: { name: string }[] }>(
-    MIHOMO_CHANNEL[mihomo.value?.[0] ?? MIHOMO.Meta].check_update_url,
-    versionNumber,
+  const channel = mihomo.value?.[0] ?? MIHOMO.Meta
+  const { name, body, assets } = await fetchWithLocalCache<{
+    name: string
+    body?: string
+    assets: { name: string }[]
+  }>(
+    MIHOMO_CHANNEL[channel].check_update_url,
+    buildId ? `${versionNumber}:${buildId}` : versionNumber,
   )
 
-  if (mihomo.value?.[0] === MIHOMO.Alpha) {
-    // The rolling release title changes only after all new packages have been verified.
-    return (
-      /^alpha-[0-9a-f]{7,40}$/.test(name) &&
-      name !== `alpha-${versionNumber}` &&
-      assets.some((asset) => asset.name.endsWith(`-${name}.zip`))
+  if (channel === MIHOMO.Alpha) {
+    const files = new Set(assets.map((asset) => asset.name))
+    if (
+      !/^alpha-[0-9a-f]{7,40}$/.test(name) ||
+      !files.has(`mihomo-windows-amd64-v3-${name}.zip`) ||
+      !files.has('SHA256SUMS') ||
+      !files.has('version.txt') ||
+      assets.some((asset) => /^(pending|previous)-/.test(asset.name))
     )
+      return false
+
+    // Legacy backends only expose the upstream version. Never force their updater.
+    if (!buildId) return name !== `alpha-${versionNumber}`
+    const remote = body?.match(
+      /\[Build\]\(https:\/\/github\.com\/iUser-eX\/mihomo\/actions\/runs\/(\d+)\/attempts\/(\d+)\)/,
+    )
+    if (!remote || !/^\d+\.\d+$/.test(buildId)) return false
+    const [run, attempt] = buildId.split('.').map(Number)
+    return Number(remote[1]) > run || (Number(remote[1]) === run && Number(remote[2]) > attempt)
   }
 
   return !assets.some(({ name }) => name.includes(versionNumber))

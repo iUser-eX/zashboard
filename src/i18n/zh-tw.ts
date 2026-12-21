@@ -143,8 +143,6 @@ const zhTW: LANG_MESSAGE = {
   backend: '後端',
   upgradeCore: '升級核心',
   upgradeCoreConfirm: '確定要升級核心嗎？核心會重啟，代理服務將短暫中斷。',
-  upgradeToRelease: '升級到 Release',
-  upgradeToAlpha: '升級到 Alpha',
   updateGeoDatabase: '更新GEO',
   tunMode: 'Tun 模式',
   tunStack: 'Tun 堆疊',

@@ -754,7 +754,7 @@ export const daeDriver: Driver = {
     fetchVersion: async () => {
       const { engine } = await fetchDaeVersionAPI()
 
-      return `${engine.name} ${engine.version}`
+      return { version: `${engine.name} ${engine.version}` }
     },
     upgradeCore: () => unsupported('upgradeCore'),
     restartCore: () => unsupported('restartCore'),
