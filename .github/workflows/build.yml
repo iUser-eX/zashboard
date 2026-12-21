@@ -22,6 +22,7 @@ jobs:
       contents: write
     outputs:
       commit: ${{ steps.source.outputs.commit }}
+      upstream: ${{ steps.source.outputs.upstream }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -48,6 +49,7 @@ jobs:
           published=$(gh release list --limit 1 --exclude-drafts --json tagName --jq '.[0].tagName // empty')
           if [[ $published != "v"*"-$(git rev-parse --short HEAD)" ]]; then
             echo "commit=$sha" >> "$GITHUB_OUTPUT"
+            echo "upstream=$tag" >> "$GITHUB_OUTPUT"
           fi
 
   build:
@@ -110,11 +112,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           COMMIT: ${{ needs.sync.outputs.commit }}
+          UPSTREAM: ${{ needs.sync.outputs.upstream }}
           TAG: ${{ needs.build.outputs.tag }}
         run: |
           set -euo pipefail
           [[ $TAG =~ ^v[0-9]+[.][0-9]+[.][0-9]+-[a-f0-9]{7,40}$ ]]
+          test "${TAG%-*}" = "$UPSTREAM"
+          [[ $COMMIT == "${TAG##*-}"* ]]
           test "$TAG" = "$(unzip -p dist-no-fonts.zip dist/zashboard.version)"
           test "$COMMIT" = "$(gh api repos/$GH_REPO/commits/main --jq .sha)"
-          gh release create "$TAG" dist-no-fonts.zip --target "$COMMIT" --title "$TAG" --latest \
-            --notes "Zashboard without bundled fonts for [iUser-eX/mihomo](https://github.com/iUser-eX/mihomo/releases/tag/Prerelease-Alpha)."
+          repo="$GITHUB_SERVER_URL/$GH_REPO"
+          notes="No Fonts
+
+          [Upstream](https://github.com/Zephyruso/zashboard/releases/tag/$UPSTREAM) · [Source]($repo/commit/$COMMIT) · [Workflow]($repo/blob/$GITHUB_SHA/.github/workflows/build.yml) · [Build]($repo/actions/runs/$GITHUB_RUN_ID)"
+          gh release create "$TAG" dist-no-fonts.zip --target "$COMMIT" --title "$TAG" --latest --notes "$notes"
