@@ -17,12 +17,6 @@
           zashboard
           <span class="text-sm font-normal opacity-50">
             {{ zashboardVersion }}
-            <span
-              v-if="commitId"
-              class="text-xs"
-            >
-              {{ commitId }}
-            </span>
           </span>
         </a>
       </div>
@@ -37,6 +31,4 @@
 import { isUIUpdateAvailable, zashboardVersion } from '@/assembly/version'
 import GeneralSettings from './GeneralSettings.vue'
 import StyleSettings from './StyleSettings.vue'
-
-const commitId = __COMMIT_ID__
 </script>

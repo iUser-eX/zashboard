@@ -4,14 +4,14 @@ import { execSync } from 'child_process'
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
-import { version } from './package.json'
 
-const getGitCommitId = (): string => {
+const getPanelVersion = (): string => {
   try {
-    return execSync('git rev-parse --short HEAD', { encoding: 'utf8' }).trim()
+    const sha = execSync('git rev-parse HEAD', { encoding: 'utf8' }).trim()
+    return 'alpha-' + sha.slice(0, 7)
   } catch (error) {
     console.warn('无法获取git commit ID:', error)
-    return ''
+    return 'dev'
   }
 }
 
@@ -23,8 +23,7 @@ const font = process.env.FONT || 'all'
 // https://vite.dev/config/
 export default defineConfig({
   define: {
-    __APP_VERSION__: JSON.stringify(version),
-    __COMMIT_ID__: JSON.stringify(getGitCommitId()),
+    __APP_VERSION__: JSON.stringify(getPanelVersion()),
     __FONT__: JSON.stringify(font),
   },
   base: './',

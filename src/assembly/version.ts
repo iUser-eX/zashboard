@@ -15,7 +15,7 @@ import { driver } from './driver'
 export const version = ref()
 export const isCoreUpdateAvailable = ref(false)
 export const isUIUpdateAvailable = ref(false)
-export const zashboardVersion = ref(__APP_VERSION__ + '-alpha')
+export const zashboardVersion = __APP_VERSION__
 
 export type BackendProbe = {
   uuid: string
@@ -185,19 +185,19 @@ export const checkUIUpdate = async () => {
     assets: { name: string; state: string }[]
   }>(
     'https://api.github.com/repos/iUser-eX/zashboard/releases/tags/Prerelease-Alpha',
-    __COMMIT_ID__,
+    zashboardVersion,
   )
 
   const files = release.assets.filter((file) => file.state === 'uploaded').map((file) => file.name)
   isUIUpdateAvailable.value =
     release.prerelease &&
     release.tag_name === 'Prerelease-Alpha' &&
-    /^v\d+\.\d+\.\d+-alpha-[a-f0-9]{7,40}$/.test(release.name) &&
+    /^alpha-[a-f0-9]{7,40}$/.test(release.name) &&
     release.assets.length === 3 &&
     files.includes('dist.zip') &&
     files.includes('dist-no-fonts.zip') &&
     files.includes('SHA256SUMS') &&
-    release.name !== `v${zashboardVersion.value}-${__COMMIT_ID__}`
+    release.name !== zashboardVersion
 
   if (isUIUpdateAvailable.value && autoUpgradeDashboard.value) {
     upgradeUI().catch(() => {})

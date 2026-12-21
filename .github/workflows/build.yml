@@ -58,6 +58,7 @@ jobs:
             '.[] | select(.tag_name == "Prerelease-Alpha" and .prerelease and (.draft | not))')
           if [[ -n $release ]] && [[ $(git rev-parse -q --verify "refs/tags/$CHANNEL^{commit}" || true) == "$sha" ]] &&
             jq -e --arg sha "$sha" '
+              (.name == ("alpha-" + $sha[0:7])) and
               (.body | contains("/commit/" + $sha + ")")) and
               ([.assets[].name] | sort == ["SHA256SUMS", "dist-no-fonts.zip", "dist.zip"]) and
               all(.assets[]; .state == "uploaded" and (.digest | startswith("sha256:")))
@@ -93,10 +94,7 @@ jobs:
         name: Build and verify full and system-font packages
         run: |
           set -euo pipefail
-          version=$(node -p "require('./package.json').version")
-          [[ $version =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
-          short=$(git rev-parse --short HEAD)
-          version="v$version-alpha-$short"
+          version="alpha-$(git rev-parse HEAD | cut -c1-7)"
           for archive in dist.zip dist-no-fonts.zip; do
             if [[ $archive == dist.zip ]]; then
               FONT=all pnpm build
@@ -106,7 +104,7 @@ jobs:
             test -s dist/index.html
             grep -Fq 'api.github.com/repos/iUser-eX/mihomo/releases/tags/Prerelease-Alpha' dist/assets/index-*.js
             grep -Fq 'api.github.com/repos/iUser-eX/zashboard/releases/tags/Prerelease-Alpha' dist/assets/index-*.js
-            grep -Fq "$short" dist/assets/index-*.js
+            grep -Fq "$version" dist/assets/index-*.js
             for font in MiSans-VF PingFangSC-Regular SarasaUiSC-Regular fira-sans; do
               if [[ $archive == dist.zip ]]; then
                 compgen -G "dist/assets/$font-*.css" > /dev/null
@@ -155,7 +153,7 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
-          [[ $VERSION =~ ^v[0-9]+[.][0-9]+[.][0-9]+-alpha-[a-f0-9]{7,40}$ ]]
+          [[ $VERSION =~ ^alpha-[a-f0-9]{7}$ ]]
           [[ $COMMIT == "${VERSION##*-}"* ]]
           test "$(head -1 SHA256SUMS)" = "# $VERSION"
           sha256sum --check SHA256SUMS
