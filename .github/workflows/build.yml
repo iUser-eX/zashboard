@@ -1,4 +1,5 @@
-name: Build Zashboard
+name: Sync Zashboard
+run-name: ${{ github.workflow }}
 
 on:
   push:
