@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '37 */12 * * *'
+    - cron: '0 */2 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -15,10 +15,14 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  CHANNEL: Prerelease-Alpha
+
 jobs:
   sync:
     if: github.repository == 'iUser-eX/zashboard' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     permissions:
       contents: write
     outputs:
@@ -30,38 +34,48 @@ jobs:
           ref: main
           fetch-depth: 0
       - id: source
-        name: Merge upstream releases and skip published commits
+        name: Sync upstream main and check the rolling prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=$(gh release view -R Zephyruso/zashboard --json tagName --jq .tagName)
-          [[ $tag =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
-          git fetch --no-tags https://github.com/Zephyruso/zashboard.git "refs/tags/$tag"
-          if ! git merge-base --is-ancestor FETCH_HEAD HEAD; then
-            git config user.name 'github-actions[bot]'
-            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git merge --no-commit --no-ff FETCH_HEAD
-            git diff --cached --exit-code -- .github/workflows
-            git commit -m "Merge Zashboard $tag"
-            git push origin HEAD:main
+          if git fetch --no-tags https://github.com/Zephyruso/zashboard.git refs/heads/main; then
+            upstream=$(git rev-parse FETCH_HEAD)
+            if ! git merge-base --is-ancestor "$upstream" HEAD; then
+              git config user.name 'github-actions[bot]'
+              git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+              git merge --no-commit --no-ff "$upstream"
+              git diff --cached --exit-code -- .github/workflows
+              git commit -m "Sync Zephyruso/zashboard ${upstream:0:7}"
+              git push origin HEAD:main
+            fi
+            echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
+          else
+            echo '::warning::Upstream unavailable, checking the local fork for unpublished changes.'
           fi
           sha=$(git rev-parse HEAD)
-          published=$(gh release list --limit 1 --exclude-drafts --json tagName --jq '.[0].tagName // empty')
-          if [[ $published != "v"*"-$(git rev-parse --short HEAD)" ]]; then
-            echo "commit=$sha" >> "$GITHUB_OUTPUT"
-            echo "upstream=$tag" >> "$GITHUB_OUTPUT"
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
+            '.[] | select(.tag_name == "Prerelease-Alpha" and .prerelease and (.draft | not))')
+          if [[ -n $release ]] && [[ $(git rev-parse -q --verify "refs/tags/$CHANNEL^{commit}" || true) == "$sha" ]] &&
+            jq -e --arg sha "$sha" '
+              (.body | contains("/commit/" + $sha + ")")) and
+              ([.assets[].name] | sort == ["SHA256SUMS", "dist-no-fonts.zip", "dist.zip"]) and
+              all(.assets[]; .state == "uploaded" and (.digest | startswith("sha256:")))
+            ' <<< "$release" > /dev/null; then
+            echo 'The Alpha packages are current.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
+          echo "commit=$sha" >> "$GITHUB_OUTPUT"
 
   build:
     needs: sync
     if: needs.sync.outputs.commit != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     outputs:
-      tag: ${{ steps.bundle.outputs.tag }}
+      version: ${{ steps.bundle.outputs.version }}
     env:
       HUSKY: '0'
-      FONT: none
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -75,92 +89,77 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
       - run: pnpm type-check
-      - run: pnpm build
       - id: bundle
-        name: Verify update sources and package the panel
+        name: Build and verify full and system-font packages
         run: |
           set -euo pipefail
           version=$(node -p "require('./package.json').version")
           [[ $version =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
           short=$(git rev-parse --short HEAD)
-          tag="v$version-$short"
-          test -s dist/index.html
-          grep -Fq 'api.github.com/repos/iUser-eX/mihomo/releases/tags/Prerelease-Alpha' dist/assets/index-*.js
-          grep -Fq 'api.github.com/repos/iUser-eX/zashboard/releases/latest' dist/assets/index-*.js
-          grep -Fq "$short" dist/assets/index-*.js
-          echo "$tag" > dist/zashboard.version
-          cp LICENSE dist/LICENSE
-          zip -qr dist-no-fonts.zip dist
-          unzip -tq dist-no-fonts.zip
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          version="v$version-alpha-$short"
+          for archive in dist.zip dist-no-fonts.zip; do
+            if [[ $archive == dist.zip ]]; then
+              FONT=all pnpm build
+            else
+              FONT=none pnpm build
+            fi
+            test -s dist/index.html
+            grep -Fq 'api.github.com/repos/iUser-eX/mihomo/releases/tags/Prerelease-Alpha' dist/assets/index-*.js
+            grep -Fq 'api.github.com/repos/iUser-eX/zashboard/releases/tags/Prerelease-Alpha' dist/assets/index-*.js
+            grep -Fq "$short" dist/assets/index-*.js
+            for font in MiSans-VF PingFangSC-Regular SarasaUiSC-Regular fira-sans; do
+              if [[ $archive == dist.zip ]]; then
+                compgen -G "dist/assets/$font-*.css" > /dev/null
+              elif compgen -G "dist/assets/$font-*.css" > /dev/null; then
+                exit 1
+              fi
+            done
+            echo "$version" > dist/zashboard.version
+            cp LICENSE dist/LICENSE
+            zip -qr "$archive" dist
+            unzip -tq "$archive"
+          done
+          echo "# $version" > SHA256SUMS
+          sha256sum dist.zip dist-no-fonts.zip >> SHA256SUMS
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: panel
-          path: dist-no-fonts.zip
+          path: |
+            dist.zip
+            dist-no-fonts.zip
+            SHA256SUMS
+          if-no-files-found: error
           retention-days: 1
 
   publish:
     needs: [sync, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
         with:
           name: panel
-      - name: Publish the verified dashboard
+      - name: Publish verified Alpha packages
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           COMMIT: ${{ needs.sync.outputs.commit }}
           UPSTREAM: ${{ needs.sync.outputs.upstream }}
-          TAG: ${{ needs.build.outputs.tag }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
-          [[ $TAG =~ ^v[0-9]+[.][0-9]+[.][0-9]+-[a-f0-9]{7,40}$ ]]
-          test "${TAG%-*}" = "$UPSTREAM"
-          [[ $COMMIT == "${TAG##*-}"* ]]
-          test "$TAG" = "$(unzip -p dist-no-fonts.zip dist/zashboard.version)"
-          test "$COMMIT" = "$(gh api repos/$GH_REPO/commits/main --jq .sha)"
-          repo="$GITHUB_SERVER_URL/$GH_REPO"
-          notes="No Fonts
-
-          [Upstream](https://github.com/Zephyruso/zashboard/releases/tag/$UPSTREAM) · [Source]($repo/commit/$COMMIT) · [Workflow]($repo/blob/$GITHUB_SHA/.github/workflows/build.yml) · [Build]($repo/actions/runs/$GITHUB_RUN_ID)"
-          api="repos/$GH_REPO/releases"
-          # Resume only our own draft if an upload was interrupted.
-          draft=$(gh api "$api?per_page=100" | jq -r --arg tag "$TAG" --arg sha "$COMMIT" '
-            .[] | select(.draft and .tag_name == $tag and .target_commitish == $sha
-              and .author.login == "github-actions[bot]") | .id')
-          if [[ -z $draft ]]; then
-            draft=$(gh api "$api" -f tag_name="$TAG" -f name="$TAG" -f target_commitish="$COMMIT" \
-              -F draft=true -f body="$notes" --jq .id)
-          fi
-          [[ $draft =~ ^[0-9]+$ ]]
-          gh release upload "$TAG" dist-no-fonts.zip --clobber
-          digest="sha256:$(sha256sum dist-no-fonts.zip | cut -d' ' -f1)"
-          gh api "$api/$draft" | jq -e --arg digest "$digest" '
-            .draft and (.assets | length) == 1 and .assets[0].name == "dist-no-fonts.zip"
-              and .assets[0].state == "uploaded" and .assets[0].digest == $digest'
-          gh api --method PATCH "$api/$draft" -F draft=false -f make_latest=true -f body="$notes" --silent
-          test "$(gh api "$api/latest" --jq .tag_name)" = "$TAG"
-
-      - name: Keep the latest three verified dashboard releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.build.outputs.tag }}
-        run: |
-          set -euo pipefail
-          gh api --paginate "repos/$GH_REPO/releases?per_page=100" | jq -s --arg latest "$TAG" -r '
-            add | map(select(.draft == false and .prerelease == false
-              and .author.login == "github-actions[bot]"
-              and (.tag_name | test("^v[0-9]+[.][0-9]+[.][0-9]+-[a-f0-9]{7,40}$"))
-              and ((.tag_name | split("-") | last) as $sha | .target_commitish | startswith($sha))
-              and (.assets | length) == 1 and .assets[0].name == "dist-no-fonts.zip"))
-            | sort_by(.published_at, .id)
-            | if .[-1].tag_name == $latest then .[:-3][] | [.tag_name, .target_commitish] | @tsv
-              else error("Unexpected latest release") end' > expired.tsv
-          while IFS=$'\t' read -r tag commit; do
-            test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$commit"
-            gh release delete "$tag" --cleanup-tag --yes
-          done < expired.tsv
+          [[ $VERSION =~ ^v[0-9]+[.][0-9]+[.][0-9]+-alpha-[a-f0-9]{7,40}$ ]]
+          [[ $COMMIT == "${VERSION##*-}"* ]]
+          test "$(head -1 SHA256SUMS)" = "# $VERSION"
+          sha256sum --check SHA256SUMS
+          for package in dist.zip dist-no-fonts.zip; do
+            test "$VERSION" = "$(unzip -p "$package" dist/zashboard.version)"
+          done
+          python3 scripts/publish-alpha.py

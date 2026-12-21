@@ -156,7 +156,7 @@ watch(documentVisible, () => {
   fetchProxies()
 })
 
-checkUIUpdate()
+checkUIUpdate().catch((error) => console.warn('Dashboard update check failed', error))
 </script>
 
 <style>
