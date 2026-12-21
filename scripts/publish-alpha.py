@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import time
 
 
 repo = os.environ['GH_REPO']
@@ -19,14 +20,20 @@ def gh(*args):
     return subprocess.check_output(['gh', *args], text=True).strip()
 
 
-def release():
+def find_or_create_release():
     items = json.loads(gh('api', f'{api}/releases?per_page=100'))
     for item in items:
         if item['tag_name'] == channel:
             if not item['prerelease'] or item['author']['login'] != 'github-actions[bot]':
                 raise ValueError('The Alpha tag belongs to another publisher')
             return item
-    return None
+    return json.loads(gh('api', f'{api}/releases', '-f', f'tag_name={channel}',
+                         '-f', f'name={version}', '-f', f'target_commitish={commit}',
+                         '-F', 'draft=true', '-F', 'prerelease=true'))
+
+
+def read_release(release_id):
+    return json.loads(gh('api', f'{api}/releases/{release_id}?check={time.time_ns()}'))
 
 
 def rename(asset, name):
@@ -38,7 +45,7 @@ def remove(asset):
 
 
 def recover(info):
-    # The release title changes only after all three new assets pass verification.
+    # The Build link is committed only after all three new assets pass verification.
     live = {a['name']: a for a in info['assets']}
     for name, asset in live.items():
         if name.startswith('pending-') and name[8:] in assets:
@@ -47,7 +54,8 @@ def recover(info):
             for original in assets:
                 if not name.endswith('-' + original):
                     continue
-                if name == f"previous-{info['name']}-{original}":
+                run = name[len('previous-'):-len(original)-1]
+                if f'/actions/runs/{run})' in (info.get('body') or ''):
                     remove(asset)
                 else:
                     if original in live:
@@ -56,14 +64,16 @@ def recover(info):
                 break
 
 
-def verify(info, prefix=''):
-    live = {a['name']: a for a in info['assets']}
-    for name in assets:
-        asset = live.get(prefix + name)
-        digest = 'sha256:' + hashlib.sha256(Path(name).read_bytes()).hexdigest()
-        if not asset or asset['state'] != 'uploaded' or asset.get('digest') != digest:
-            raise ValueError(f'Unverified release asset: {prefix}{name}')
-    return live
+def verify(release_id, prefix=''):
+    expected = {prefix + name: 'sha256:' + hashlib.sha256(Path(name).read_bytes()).hexdigest()
+                for name in assets}
+    for delay in (0, 1, 2, 4):
+        time.sleep(delay)
+        live = {a['name']: a for a in read_release(release_id)['assets']}
+        if all(name in live and live[name]['state'] == 'uploaded' and live[name].get('digest') == digest
+               for name, digest in expected.items()):
+            return live
+    raise ValueError(f'Unverified release assets: {sorted(expected)}')
 
 
 def check_head():
@@ -73,11 +83,8 @@ def check_head():
 
 def publish():
     check_head()
-    info = release()
-    if not info:
-        gh('release', 'create', channel, '--draft', '--prerelease', '--target', commit,
-           '--title', version, '--notes', '')
-        info = release()
+    info = find_or_create_release()
+    release_id = info['id']
     recover(info)
     url = f'https://github.com/{repo}'
     upstream = os.environ['UPSTREAM']
@@ -88,6 +95,7 @@ def publish():
         links.insert(0, f'[Upstream](https://github.com/Zephyruso/zashboard/commit/{upstream})')
     notes = ('dist.zip includes all four fonts. dist-no-fonts.zip uses system fonts.\n\n'
              + ' · '.join(links))
+    published = None
     try:
         if info['draft']:
             gh('release', 'upload', channel, *assets, '--clobber')
@@ -96,22 +104,23 @@ def publish():
             for name, temp in zip(assets, pending):
                 os.link(name, temp)
             gh('release', 'upload', channel, *pending)
-            staged = verify(release(), 'pending-')
+            staged = verify(release_id, 'pending-')
             check_head()
             for name, temp in zip(assets, pending):
                 if name in staged:
-                    rename(staged[name], f'previous-{version}-{name}')
+                    rename(staged[name], f"previous-{os.environ['GITHUB_RUN_ID']}-{name}")
                 rename(staged[temp], name)
-        verify(release())
+        verify(release_id)
         check_head()
-        gh('api', '--method', 'PATCH', f"{api}/releases/{info['id']}",
-           '-f', f'name={version}', '-f', f'body={notes}', '-f', f'target_commitish={commit}',
-           '-F', 'draft=false', '-F', 'prerelease=true', '-f', 'make_latest=false')
+        published = json.loads(gh(
+            'api', '--method', 'PATCH', f'{api}/releases/{release_id}',
+            '-f', f'name={version}', '-f', f'body={notes}', '-f', f'target_commitish={commit}',
+            '-F', 'draft=false', '-F', 'prerelease=true', '-f', 'make_latest=false'))
     finally:
-        recover(release())
+        recover(published or read_release(release_id))
 
-    final = release()
-    if final['draft'] or final['name'] != version or set(verify(final)) != set(assets):
+    final = read_release(release_id)
+    if final['draft'] or not final['prerelease'] or final['name'] != version or set(verify(release_id)) != set(assets):
         raise ValueError('Incomplete Alpha publication')
     # Updating a release does not advance an already existing Git tag.
     if gh('api', f'{api}/git/ref/tags/{channel}', '--jq', '.object.sha') != commit:
