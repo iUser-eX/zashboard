@@ -14,18 +14,12 @@ Browser support
 - Safari 16.4 (released March 2023)
 - Not supported on iOS 16.4 jailbroken version.
 
-## **Alpha builds**
+## **Online**
 
-This fork tracks [Zephyruso/zashboard](https://github.com/Zephyruso/zashboard/tree/main). The [rolling prerelease](https://github.com/iUser-eX/zashboard/releases/tag/Prerelease-Alpha) includes [dist.zip](https://github.com/iUser-eX/zashboard/releases/download/Prerelease-Alpha/dist.zip) with all four fonts, [dist-no-fonts.zip](https://github.com/iUser-eX/zashboard/releases/download/Prerelease-Alpha/dist-no-fonts.zip) with system fonts, and [SHA256SUMS](https://github.com/iUser-eX/zashboard/releases/download/Prerelease-Alpha/SHA256SUMS).
+即将下线
+Going offline soon
 
-Use the same channel for Mihomo's dashboard installer and the panel's update check.
-
-```yaml
-external-ui: ui
-external-ui-url: https://github.com/iUser-eX/zashboard/releases/download/Prerelease-Alpha/dist.zip
-```
-
-## **Upstream downloads**
+## **Download**
 
 You can download the zashboard files here:
 
