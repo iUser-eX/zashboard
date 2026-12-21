@@ -105,7 +105,7 @@ const probeBackendVersion = async (backend: Backend) => {
 
   if (!can('coreUpdateCheck') || !checkUpgradeCore.value || backend.disableUpgradeCore) return
 
-  const available = await fetchIsCoreUpdateAvailable(info.build_id)
+  const available = await fetchIsCoreUpdateAvailable()
   if (
     activeBackend.value?.uuid !== backend.uuid ||
     !checkUpgradeCore.value ||
@@ -141,22 +141,18 @@ export const probeActiveBackend = () => {
   return probe
 }
 
-const fetchIsCoreUpdateAvailable = async (buildId?: string) => {
+const fetchIsCoreUpdateAvailable = async () => {
   const versionNumber = mihomo.value?.[1] ?? version.value
   const channel = mihomo.value?.[0] ?? MIHOMO.Meta
-  const { name, body, assets } = await fetchWithLocalCache<{
+  const { name, assets } = await fetchWithLocalCache<{
     name: string
-    body?: string
     assets: { name: string }[]
-  }>(
-    MIHOMO_CHANNEL[channel].check_update_url,
-    buildId ? `${versionNumber}:${buildId}` : versionNumber,
-  )
+  }>(MIHOMO_CHANNEL[channel].check_update_url, versionNumber)
 
   if (channel === MIHOMO.Alpha) {
     const files = new Set(assets.map((asset) => asset.name))
     if (
-      !/^alpha-[0-9a-f]{7,40}$/.test(name) ||
+      !/^alpha-[0-9a-f]{7}$/.test(name) ||
       !files.has(`mihomo-windows-amd64-v3-${name}.zip`) ||
       !files.has('SHA256SUMS') ||
       !files.has('version.txt') ||
@@ -164,14 +160,7 @@ const fetchIsCoreUpdateAvailable = async (buildId?: string) => {
     )
       return false
 
-    // Legacy backends only expose the upstream version. Never force their updater.
-    if (!buildId) return name !== `alpha-${versionNumber}`
-    const remote = body?.match(
-      /\[Build\]\(https:\/\/github\.com\/iUser-eX\/mihomo\/actions\/runs\/(\d+)\/attempts\/(\d+)\)/,
-    )
-    if (!remote || !/^\d+\.\d+$/.test(buildId)) return false
-    const [run, attempt] = buildId.split('.').map(Number)
-    return Number(remote[1]) > run || (Number(remote[1]) === run && Number(remote[2]) > attempt)
+    return name !== `alpha-${versionNumber}`
   }
 
   return !assets.some(({ name }) => name.includes(versionNumber))

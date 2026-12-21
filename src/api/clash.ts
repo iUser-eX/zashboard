@@ -18,7 +18,7 @@ import ReconnectingWebSocket from 'reconnectingwebsocket'
 import { shallowRef } from 'vue'
 import './http'
 
-export const fetchClashVersion = () => axios.get<{ version: string; build_id?: string }>('/version')
+export const fetchClashVersion = () => axios.get<{ version: string }>('/version')
 
 export const fetchProxiesAPI = () => {
   return axios.get<{ proxies: Record<string, Proxy> }>('/proxies')
