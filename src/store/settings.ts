@@ -52,22 +52,6 @@ migrateLegacyStorageKey('config/ipv6-map', 'cache/ipv6-map')
 migrateLegacyStorageKey('config/collapse-group-map', 'cache/collapse-group-map')
 migrateLegacyStorageKey('config/log-search-history', 'cache/log-search-history')
 
-const speedtestUrlKey = 'config/speedtest-url'
-const migrateLegacySpeedtestUrl = () => {
-  const migratedKey = 'cache/migrated-gstatic-speedtest-url'
-  if (typeof window === 'undefined' || localStorage.getItem(migratedKey)) {
-    return
-  }
-
-  // Drop the old default once so later user edits always take precedence.
-  if (localStorage.getItem(speedtestUrlKey) === 'https://www.gstatic.com/generate_204') {
-    localStorage.removeItem(speedtestUrlKey)
-  }
-  localStorage.setItem(migratedKey, '1')
-}
-
-migrateLegacySpeedtestUrl()
-
 const migrateLegacyConnectionDisplayStyle = () => {
   if (typeof window === 'undefined') {
     return
@@ -330,7 +314,7 @@ export const proxyFolderMode = useStorage<FOLDER_MODE>(
   FOLDER_MODE.AUTO,
 )
 
-export const speedtestUrl = useStorage<string>(speedtestUrlKey, TEST_URL)
+export const speedtestUrl = useStorage<string>('config/speedtest-url', TEST_URL)
 export const independentLatencyTest = useStorage('config/independent-latency-test', false)
 export const speedtestTimeout = useStorage<number>('config/speedtest-timeout', 5000)
 export const speedtestMode = useStorage<SPEEDTEST_MODE>(
